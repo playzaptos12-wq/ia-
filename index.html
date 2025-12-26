@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8" />
+<title>Multi-IA Livre</title>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<style>
+ body{margin:0;padding:.5rem;font-family:system-ui;background:#111;color:#0f0}
+ h1{margin:.2rem 0;font-size:1.2rem}
+ .box{border:1px solid #0f0;margin:.3rem 0;padding:.4rem;border-radius:6px}
+ textarea,input,select{width:100%;font-family:monospace;background:#000;color:#0f0;border:1px solid #0f0;padding:.3rem}
+ button{background:#0f0;color:#000;border:none;padding:.4rem .6rem;cursor:pointer;margin:.2rem 0}
+ pre{white-space:pre-wrap;font-size:.8rem}
+ img,video{max-width:100%;display:block;margin-top:.3rem;border-radius:4px}
+</style>
+</head>
+<body>
+<h1>Multi-IA 0R$</h1>
+
+<!-- CHAT LIVRE -->
+<div class="box">
+ <b>Chat (HuggingChat)</b><br>
+ <textarea id="chatIn" rows="2" placeholder="Pergunte qualquer coisa..."></textarea>
+ <button onclick="chatGo()">Enviar</button>
+ <pre id="chatOut"></pre>
+</div>
+
+<!-- IMAGEM -->
+<div class="box">
+ <b>Gerar Imagem (Pollinations)</b><br>
+ <input id="imgPrompt" placeholder="astronauta cyberpunk, 8k"/>
+ <button onclick="genImg()">Criar</button><br>
+ <img id="imgOut" style="display:none"/>
+</div>
+
+<!-- VÍDEO 3s -->
+<div class="box">
+ <b>Vídeo 3s (text-to-video, Zeroscope)</b><br>
+ <input id="vidPrompt" placeholder="drone voando sobre praia"/>
+ <button onclick="genVid()">Gerar</button><br>
+ <video id="vidOut" controls style="display:none"></video>
+</div>
+
+<!-- AUDIO TTS -->
+<div class="box">
+ <b>Falar texto (TTS, browser)</b><br>
+ <input id="ttsText" placeholder="Olá, mundo!"/>
+ <select id="ttsVoice"></select>
+ <button onclick="ttsGo()">Falar</button>
+ <script>
+   speechSynthesis.getVoices().forEach(v=>{
+     const o=document.createElement('option');
+     o.value=v.name;o.textContent=`${v.lang} - ${v.name}`;
+     ttsVoice.appendChild(o);
+   });
+ </script>
+</div>
+
+<!-- STT (fala -> texto) -->
+<div class="box">
+ <b>Transcrever voz</b><br>
+ <button onclick="sttGo()">🎙️ Gravar</button>
+ <pre id="sttOut"></pre>
+</div>
+
+<!-- PDF -> texto -->
+<div class="box">
+ <b>PDF → texto (OCR local)</b><br>
+ <input type="file" accept="application/pdf" onchange="pdfToText(event)">
+ <pre id="pdfOut"></pre>
+</div>
+
+<!-- RESUMO / TRADUÇÃO -->
+<div class="box">
+ <b>Resumo / Tradução</b><br>
+ <textarea id="sumText" rows="2" placeholder="Texto ou PDF extraído..."></textarea><br>
+ <select id="sumTask">
+  <option value="sum">Resumir</option>
+  <option value="en">Traduzir EN</option>
+  <option value="es">Traduzir ES</option>
+ </select>
+ <button onclick="sumGo()">Ir</button>
+ <pre id="sumOut"></pre>
+</div>
+
+<!-- PLANILHA CSV -> gráfico -->
+<div class="box">
+ <b>CSV → gráfico (Chart.js)</b><br>
+ <input type="file" accept=".csv" onchange="csvChart(event)">
+ <canvas id="chartOut" style="max-width:100%"></canvas>
+</div>
+
+<!-- EDITOR DE CÓDIGO + EXECUÇÃO PYTHON (Pyodide) -->
+<div class="box">
+ <b>Editor Python (roda no navegador)</b><br>
+ <textarea id="pyCode" rows="4" placeholder="print('Olá, Pyodide')"></textarea>
+ <button onclick="runPy()">▶ Executar</button>
+ <pre id="pyOut"></pre>
+ <script type="text/javascript" src="https://cdn.jsdelivr.net/pyodide/v0.24.1/full/pyodide.js"></script>
+</div>
+
+<script>
+/* ========= CHAT ========= */
+async function chatGo(){
+  const p=document.getElementById('chatIn').value;
+  document.getElementById('chatOut').textContent="...";
+  const r=await fetch('https://api-inference.huggingface.co/models/microsoft/DialoGPT-large',{
+    method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({inputs:p})
+  });
+  const j=await r.json();
+  document.getElementById('chatOut').textContent=j[0]?.generated_text||"Sem resposta";
+}
+
+/* ========= IMAGEM ========= */
+function genImg(){
+  const p=encodeURIComponent(document.getElementById('imgPrompt').value);
+  const url=`https://image.pollinations.ai/prompt/${p}?width=768&height=768&nologo=true`;
+  const i=document.getElementById('imgOut'); i.src=url; i.style.display='block';
+}
+
+/* ========= VÍDEO ========= */
+function genVid(){
+  const p=encodeURIComponent(document.getElementById('vidPrompt').value);
+  const url=`https://image.pollinations.ai/prompt/${p}?model=zeroscope&width=576&height=320&nologo=true`;
+  const v=document.getElementById('vidOut'); v.src=url; v.style.display='block';
+}
+
+/* ========= TTS ========= */
+function ttsGo(){
+  const u=new SpeechSynthesisUtterance(document.getElementById('ttsText').value);
+  u.voice=speechSynthesis.getVoices().find(v=>v.name===document.getElementById('ttsVoice').value);
+  speechSynthesis.speak(u);
+}
+
+/* ========= STT ========= */
+function sttGo(){
+  const rec=new (window.SpeechRecognition||window.webkitSpeechRecognition)();
+  rec.lang='pt-BR'; rec.continuous=false;
+  rec.onresult=e=>document.getElementById('sttOut').textContent=e.results[0][0].transcript;
+  rec.start();
+}
+
+/* ========= PDF OCR ========= */
+async function pdfToText(ev){
+  const file=ev.target.files[0];
+  const pdfjs=await import('https://cdn.jsdelivr.net/npm/pdfjs-dist@3/build/pdf.min.mjs');
+  const doc=await pdfjs.getDocument(URL.createObjectURL(file)).promise;
+  let text='';
+  for(let i=1;i<=doc.numPages;i++){
+    const page=await doc.getPage(i);
+    const t=await page.getTextContent();
+    text+=t.items.map(x=>x.str).join(' ')+'\n';
+  }
+  document.getElementById('pdfOut').textContent=text;
+  document.getElementById('sumText').value=text;
+}
+
+/* ========= RESUMO / TRADUÇÃO ========= */
+async function sumGo(){
+  const txt=document.getElementById('sumText').value;
+  const task=document.getElementById('sumTask').value;
+  document.getElementById('sumOut').textContent="...";
+  let url,payload;
+  if(task==='sum'){
+    url='https://api.cohere.ai/summarize';
+    payload={text:txt,length:'short'};
+  }else{
+    url='https://libretranslate.com/translate';
+    payload={q:txt,source:'auto',target:task};
+  }
+  const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+  const j=await r.json();
+  document.getElementById('sumOut').textContent=j.summary||j.translatedText||"Erro";
+}
+
+/* ========= CSV → GRÁFICO ========= */
+async function csvChart(ev){
+  const file=ev.target.files[0];
+  const text=await file.text();
+  const rows=text.trim().split('\n').map(r=>r.split(','));
+  const labels=rows.slice(1).map(r=>r[0]);
+  const data=rows.slice(1).map(r=>parseFloat(r[1])||0);
+  const ctx=document.getElementById('chartOut').getContext('2d');
+  if(window.chart) window.chart.destroy();
+  const {Chart}=await import('https://cdn.jsdelivr.net/npm/chart.js@4/auto/+esm');
+  window.chart=new Chart(ctx,{type:'bar',data:{labels,datasets:[{label:rows[0][1],data,backgroundColor:'#0f0'}]}});
+}
+
+/* ========= PYTHON ========= */
+let pyodideReady=false;
+async function loadPy(){
+  if(!pyodideReady){ window.pyodide=await loadPyodide(); pyodideReady=true; }
+}
+loadPy();
+async function runPy(){
+  await loadPy();
+  const code=document.getElementById('pyCode').value;
+  document.getElementById('pyOut').textContent="...";
+  try{
+    const out=await pyodide.runPythonAsync(code);
+    document.getElementById('pyOut').textContent=out;
+  }catch(e){
+    document.getElementById('pyOut').textContent=e;
+  }
+}
+</script>
+</body>
+</html>
